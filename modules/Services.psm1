@@ -1,6 +1,7 @@
 # WinCare Ultimate - Services.psm1
 # Service inventory, dependency mapping, svchost host mapping and protection classification.
-# Phase 1 is read-only. Service changes (stop/disable/restore) are added in Phase 4.
+# Read-only inventory. Service changes (stop/disable/restore, profiles) live in Optimizer.psm1 and are
+# called from this menu at run time (all modules are loaded by WinCare.ps1).
 
 Import-Module (Join-Path $PSScriptRoot 'Common.psm1') -DisableNameChecking
 Import-Module (Join-Path $PSScriptRoot 'Process.psm1') -DisableNameChecking
@@ -252,9 +253,16 @@ function Show-WinCareServicesMenu {
         Write-Host ' [5] Third-party services'
         Write-Host ' [6] Protected services'
         Write-Host ' [7] Export service report (JSON + CSV)'
+        Write-Host ' [8] Unnecessary service candidates (evidence check, no changes)'
+        Write-Host ' [9] Safe optimization'
+        Write-Host ' [10] Balanced optimization'
+        Write-Host ' [11] Aggressive optimization'
+        Write-Host ' [12] Stop selected service'
+        Write-Host ' [13] Set selected service to Manual'
+        Write-Host ' [14] Disable selected service'
+        Write-Host ' [15] Restore service configuration'
         Write-Host ' [R] Rescan'
         Write-Host ' [0] Back'
-        Write-WCInfo 'Optimization profiles (Safe/Balanced/Aggressive), stop/disable and restore arrive in Phase 4.'
         $c = Read-WinCareChoice
         if ($c -eq '0') { return }
         if ($c -eq 'R' -or $c -eq 'r') { $inv = $null; continue }
@@ -316,6 +324,24 @@ function Show-WinCareServicesMenu {
                 Write-WCOk ('CSV : ' + $csv)
                 Wait-WinCareKey
             }
+            '8' {
+                foreach ($p in @('Balanced', 'Aggressive')) {
+                    Write-WCSection ($p + ' profile candidates')
+                    Get-WinCareServiceCandidates -ProfileName $p | Format-Table Name, Current, State, Decision, Reason -AutoSize -Wrap | Out-String -Width 220 | Out-Host
+                }
+                Write-WCInfo 'Decision Change = evidence check passed. Nothing was changed.'
+                Wait-WinCareKey
+            }
+            '9'  { Invoke-WinCareOptimization -ProfileName Safe; $inv = $null; Wait-WinCareKey }
+            '10' { Invoke-WinCareOptimization -ProfileName Balanced; $inv = $null; Wait-WinCareKey }
+            '11' { Show-WinCareAggressiveMenu; $inv = $null }
+            { $_ -in '12', '13', '14' } {
+                $act = @{ '12' = 'Stop'; '13' = 'Manual'; '14' = 'Disable' }[$c]
+                $n = Read-Host ' Service name'
+                if ($n) { Invoke-WinCareServiceAction -Name $n.Trim() -Action $act; $inv = $null }
+                Wait-WinCareKey
+            }
+            '15' { Show-WinCareRestoreMenu; $inv = $null }
             ''  { }
             default { Write-WCWarn 'Invalid option.'; Start-Sleep -Milliseconds 700 }
         }

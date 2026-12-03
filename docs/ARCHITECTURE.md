@@ -53,6 +53,10 @@ agent and HTML reports share one code path.
 | Native tools run with redirected output + polling | Live progress line on screen and the full output saved to `reports\`. |
 | Windows Update reset renames folders | `.wincare-<time>.bak` folders can be renamed back. |
 | Repair history as JSON Lines | Append-only, survives partial writes, no PS 5.1 array-unwrapping quirks. |
+| One backup file per change set (`backups/WC-*.json`) | Original state is written before each change, so an interrupted run is still restorable. |
+| `sc.exe config start=` for service start types | Exit code is language-independent; `Set-Service` in PS 5.1 cannot set Automatic (Delayed Start). |
+| StartupApproved binary values for startup entries | Same mechanism as Task Manager; the Run entry is never deleted, so disabling is fully reversible. |
+| Evidence from PnP class / HID usage page / CIM | Hardware checks do not depend on the display language. |
 
 ## Phase map
 
@@ -61,5 +65,5 @@ agent and HTML reports share one code path.
 | 1 (done) | Common, System, Process, Services (read-only) |
 | 2 (done) | Explorer, TaskHost, Shutdown |
 | 3 (done) | Apps, Repair |
-| 4 | Optimizer, service changes + backup/restore in Services |
+| 4 (done) | Optimizer (profiles, service changes, startup, scheduled tasks, temp cleanup, backup/restore); Services menu calls it |
 | 5 | Monitor, background/*, Reporting (HTML, ZIP) |

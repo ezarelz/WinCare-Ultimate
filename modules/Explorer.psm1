@@ -284,7 +284,7 @@ function Restart-WinCareExplorer {
         if (Test-WinCareAdmin) {
             Write-WCWarn 'WinCare is elevated. If Windows does not restart the shell itself, the new Explorer may start elevated; sign out and in to reset it.'
         }
-        if (-not (Confirm-WinCareAction 'Restart explorer.exe for the current user?')) { Write-WCInfo 'Cancelled.'; return }
+        if (-not (Confirm-WinCareAction 'Restart explorer.exe for the current user?')) { return }
     }
     $t = Stop-WinCareSessionExplorer
     $result = Start-WinCareSessionExplorer -StoppedAt $t
@@ -296,7 +296,7 @@ function Clear-WinCareExplorerCache {
     $before = Get-WinCareExplorerCacheInfo
     Write-WCInfo ('Thumbnail cache: {0} files, {1}. Icon cache: {2} files, {3}.' -f $before.ThumbnailFiles, (Format-WCBytes $before.ThumbnailBytes), $before.IconFiles, (Format-WCBytes $before.IconBytes))
     Write-WCInfo 'Explorer must be stopped so the cache files are not locked. Thumbnails will be rebuilt as you browse.'
-    if (-not (Confirm-WinCareAction 'Restart Explorer and delete thumbnail and icon cache files?')) { Write-WCInfo 'Cancelled.'; return }
+    if (-not (Confirm-WinCareAction 'Restart Explorer and delete thumbnail and icon cache files?')) { return }
 
     $t = Stop-WinCareSessionExplorer
     Start-Sleep -Seconds 2

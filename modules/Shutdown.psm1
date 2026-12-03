@@ -316,7 +316,7 @@ function Start-WinCareMeasuredRestart {
     Write-WCInfo '  2. Add a one-time HKCU RunOnce entry so WinCare opens once after your next logon.'
     Write-WCInfo '  3. Ask Windows to restart normally in 15 seconds (apps may still ask to save work).'
     Write-WCWarn 'Save and close your work first. Cancel the countdown any time with:  shutdown /a'
-    if (-not (Confirm-WinCareAction 'Start a measured restart now?')) { Write-WCInfo 'Cancelled.'; return }
+    if (-not (Confirm-WinCareAction 'Start a measured restart now?')) { return }
 
     $snapshot = [pscustomobject]@{
         RunningTasks       = @(Get-WinCareRunningTasks)

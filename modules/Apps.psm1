@@ -247,19 +247,33 @@ function Test-WinCareSettingsLaunch {
     $responding = $null
     if ($alive.Count -gt 0) { try { $responding = $alive[0].Responding } catch { } }
     $crash = @(Get-WinCareCrashHistory -Days 1 -OnlyNames 'SystemSettings.exe' | Where-Object { $_.Time -ge $t0.AddSeconds(-2) })
+    # Healthy = Settings starts, stays open and logs no crash/hang. A slow start alone is NOT a
+    # failure: the first launch after a reset/re-register rebuilds the app cache, and a PC on an
+    # HDD or under memory pressure is slow for every modern app.
+    $healthy = $false
     $verdict = 'OK'
-    if (-not $proc) { $verdict = 'Did not start' }
-    elseif ($alive.Count -eq 0) { $verdict = 'Started then closed' }
-    elseif ($responding -eq $false) { $verdict = 'Not responding' }
-    elseif ($startSec -gt 5) { $verdict = 'Slow start' }
-    if ($crash.Count -gt 0) { $verdict += ' (crash/hang logged)' }
+    $reason = ''
+    if (-not $proc) { $verdict = 'Did not start'; $reason = ('SystemSettings.exe did not appear within {0} s.' -f $TimeoutSeconds) }
+    elseif ($alive.Count -eq 0) { $verdict = 'Started then closed'; $reason = 'Settings opened and closed by itself within 6 s (typical crash on start).' }
+    elseif ($responding -eq $false) { $verdict = 'Not responding'; $reason = 'Settings is open but Windows reports its window as not responding.' }
+    else {
+        $healthy = $true
+        if ($startSec -gt 5) { $verdict = 'OK (slow start)'; $reason = ('Settings works but took {0} s to start. Slow, not broken.' -f $startSec) }
+    }
+    if ($crash.Count -gt 0) {
+        $healthy = $false
+        $verdict += ' (crash/hang logged)'
+        $reason = ($reason + ' A crash/hang of SystemSettings.exe was logged during the test.').Trim()
+    }
     return [pscustomobject]@{
         TestedAt          = $t0
         ProcessStartedSec = $startSec
         AliveAfter6s      = ($alive.Count -gt 0)
         Responding        = $responding
         CrashEvents       = $crash
+        Healthy           = $healthy
         Verdict           = $verdict
+        Reason            = $reason
     }
 }
 
@@ -311,8 +325,11 @@ function Get-WinCareSettingsDiagnosis {
     if (@($disk.PhysicalDisks | Where-Object { $_.MediaType -eq 'HDD' }).Count -gt 0) {
         $f += New-WinCareFinding -Severity 'Info' -Area 'Settings lag' -Message 'Windows runs from a mechanical HDD: slow app launch (including Settings) is expected.'
     }
-    if ($launch -and $launch.Verdict -ne 'OK') {
-        $f += New-WinCareFinding -Severity 'Warning' -Area 'Settings launch test' -Message ('Launch test: {0} (process after {1}s).' -f $launch.Verdict, $launch.ProcessStartedSec)
+    if ($launch -and -not $launch.Healthy) {
+        $f += New-WinCareFinding -Severity 'Warning' -Area 'Settings launch test' -Message ('Launch test: {0}. {1}' -f $launch.Verdict, $launch.Reason)
+    } elseif ($launch -and $launch.Verdict -ne 'OK') {
+        $f += New-WinCareFinding -Severity 'Info' -Area 'Settings launch test' -Message $launch.Reason `
+            -Recommendation 'Slowness is usually RAM, disk (HDD) or background load: see System Overview and Process Monitor.'
     }
     return [pscustomobject]@{
         Meta        = (Get-WinCareReportMeta)
@@ -350,15 +367,20 @@ function Repair-WinCareWindowsSettings {
         [void](Register-WinCareAppx -Name $script:SettingsPackage)
         Write-WCInfo 'Testing Settings launch...'
         $after = Test-WinCareSettingsLaunch
-        Write-WCKeyValue 'Before' $(if ($d.LaunchTest) { $d.LaunchTest.Verdict } else { 'n/a' })
+        Write-WCSection 'Result'
+        Write-WCKeyValue 'Before' $(if ($d.LaunchTest) { '{0} (process after {1}s)' -f $d.LaunchTest.Verdict, $d.LaunchTest.ProcessStartedSec } else { 'n/a' })
         $ac = [ConsoleColor]::Green
-        if ($after.Verdict -ne 'OK') { $ac = [ConsoleColor]::Yellow }
+        if (-not $after.Healthy) { $ac = [ConsoleColor]::Yellow }
         Write-WCKeyValue 'After' ('{0} (process after {1}s)' -f $after.Verdict, $after.ProcessStartedSec) $ac
+        if ($after.Reason) { Write-WCKeyValue 'Explanation' $after.Reason }
         $res = 'Success'
-        if ($after.Verdict -ne 'OK') { $res = 'Partial' }
-        Add-WinCareRepairHistory -Action 'Repair Windows Settings' -Target $script:SettingsPackage -Result $res -Detail ('Launch after repair: ' + $after.Verdict)
-        if ($after.Verdict -ne 'OK') {
-            Write-WCWarn 'Settings is still not healthy. Next step: Windows System Repair > Recommended repair sequence (needs Administrator).'
+        if (-not $after.Healthy) { $res = 'Partial' }
+        Add-WinCareRepairHistory -Action 'Repair Windows Settings' -Target $script:SettingsPackage -Result $res -Detail ('Launch after repair: {0}. {1}' -f $after.Verdict, $after.Reason)
+        if ($after.Healthy) {
+            Write-WCOk 'Settings starts and stays open. Open it yourself and check the pages that were failing.'
+            if ($after.Verdict -ne 'OK') { Write-WCInfo 'It is slow but working: check RAM/disk load (main menu [1] and [3]).' }
+        } else {
+            Write-WCWarn 'Settings is still not healthy. Next step: Windows System Repair [9] > [2] Recommended repair sequence (needs Administrator), restart, then run this repair again.'
         }
     } elseif (-not $d.Package) {
         Write-WCWarn 'Settings is not registered at all: run Windows System Repair > Recommended repair sequence first.'
@@ -409,7 +431,7 @@ function Clear-WinCareTeamsCache {
     Write-WCWarn 'Teams will be closed. You may need to sign in again. Chats and files are stored in the cloud and are not affected.'
     Write-WCInfo 'Custom meeting backgrounds (Backgrounds folder) are kept.'
     if ($Preview) { Write-WCInfo 'Preview only (-WhatIf): nothing was changed.'; return }
-    if (-not (Confirm-WinCareAction 'Close Teams and clear its cache?')) { Write-WCInfo 'Cancelled.'; return }
+    if (-not (Confirm-WinCareAction 'Close Teams and clear its cache?')) { return }
 
     [void](Stop-WinCareAppProcess -ProcessNames @('ms-teams', 'Teams'))
     $deleted = 0; $failed = 0

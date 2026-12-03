@@ -16,6 +16,10 @@
     .\WinCare.ps1 -Repair WindowsSettings
 .EXAMPLE
     .\WinCare.ps1 -Repair SystemFiles -WhatIf
+.EXAMPLE
+    .\WinCare.ps1 -Optimize Aggressive -WhatIf
+.EXAMPLE
+    .\WinCare.ps1 -Restore -BackupId WC-20261203-101500-ab12
 #>
 param(
     [switch]$Menu,
@@ -42,7 +46,7 @@ if ($PSVersionTable.PSVersion.Major -lt 5) {
     exit 1
 }
 
-foreach ($m in @('Common', 'System', 'Process', 'Services', 'Explorer', 'TaskHost', 'Shutdown', 'Apps', 'Repair')) {
+foreach ($m in @('Common', 'System', 'Process', 'Services', 'Explorer', 'TaskHost', 'Shutdown', 'Apps', 'Repair', 'Optimizer')) {
     Import-Module (Join-Path (Join-Path $Root 'modules') ($m + '.psm1')) -Force -DisableNameChecking
 }
 
@@ -176,14 +180,16 @@ function Show-WinCareMainMenu {
         Write-Host ' [7] Slow Restart & Shutdown Analyzer'
         Write-Host ' [8] Windows Apps & AppX Repair'
         Write-Host ' [9] Windows System Repair'
+        Write-Host ' [10] Performance Optimizer'
+        Write-Host ' [11] Aggressive Optimization'
+        Write-Host ' [14] Restore Previous Changes'
         if (-not (Test-WinCareAdmin)) {
             Write-Host ' [A] Relaunch as Administrator' -ForegroundColor Yellow
         }
         Write-Host ' [L] Open logs and reports folder'
         Write-Host ' [0] Exit'
         Write-Host ''
-        Write-Host ' Next phases add: optimization profiles with backup/restore,' -ForegroundColor DarkGray
-        Write-Host ' background monitor, HTML reports and ZIP export.' -ForegroundColor DarkGray
+        Write-Host ' Phase 5 adds: background monitor, HTML reports and ZIP export.' -ForegroundColor DarkGray
         Write-Host ('=' * 60) -ForegroundColor DarkCyan
 
         $c = Read-WinCareChoice
@@ -198,6 +204,9 @@ function Show-WinCareMainMenu {
                 '7' { Show-WinCareShutdownMenu }
                 '8' { Show-WinCareAppsMenu }
                 '9' { Show-WinCareRepairMenu }
+                '10' { Show-WinCareOptimizerMenu }
+                '11' { Show-WinCareAggressiveMenu }
+                '14' { Show-WinCareRestoreMenu }
                 { $_ -eq 'A' -or $_ -eq 'a' } {
                     if (Start-WinCareElevated -Arguments @('-Menu')) { return }
                     Wait-WinCareKey
@@ -245,7 +254,12 @@ try {
         }
     }
     elseif ($Report)   { [void](Invoke-WinCareFullDiagnostics -Quiet) }
-    elseif ($Optimize) { Write-WinCareNotYet -Feature ('Optimization profile ' + $Optimize) -Phase 4; $exitCode = 2 }
+    elseif ($Optimize) {
+        if ($Optimize -ne 'Safe' -and -not $WhatIf -and -not (Test-WinCareAdmin)) {
+            Write-WCWarn ('The {0} profile changes services: run from an elevated terminal, or add -WhatIf to preview.' -f $Optimize)
+            $exitCode = 3
+        } else { Invoke-WinCareOptimization -ProfileName $Optimize -Preview:$WhatIf }
+    }
     elseif ($Repair) {
         switch ($Repair) {
             'SystemFiles'     { Invoke-WinCareRecommendedRepair -Preview:$WhatIf }
@@ -258,7 +272,18 @@ try {
         }
     }
     elseif ($Monitor)  { Write-WinCareNotYet -Feature 'Background monitoring' -Phase 5; $exitCode = 2 }
-    elseif ($Restore)  { Write-WinCareNotYet -Feature 'Restore' -Phase 4; $exitCode = 2 }
+    elseif ($Restore) {
+        if ($BackupId) {
+            if (-not (Restore-WinCareBackup -BackupId $BackupId -Preview:$WhatIf)) { $exitCode = 1 }
+        } else {
+            $list = Get-WinCareBackups
+            if ($list.Count -eq 0) { Write-WCInfo 'No WinCare backups found.' }
+            else {
+                $list | Format-Table BackupId, Created, Action, Services, Startup, Tasks, RestoredAt -AutoSize | Out-String -Width 220 | Out-Host
+                Write-WCInfo 'Restore one with:  .\WinCare.ps1 -Restore -BackupId <BackupId>   (add -WhatIf to preview)'
+            }
+        }
+    }
     else               { Show-WinCareMainMenu }
 }
 catch {

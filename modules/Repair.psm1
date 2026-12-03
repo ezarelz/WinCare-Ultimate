@@ -17,7 +17,7 @@ function Read-WinCareToolOutput {
     if (-not (Test-Path -LiteralPath $Path)) { return '' }
     $bytes = $null
     try {
-        $fs = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+        $fs = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
         try {
             $bytes = New-Object byte[] $fs.Length
             [void]$fs.Read($bytes, 0, $bytes.Length)
@@ -150,20 +150,40 @@ function Invoke-WinCareDism {
     if ($Mode -eq 'RestoreHealth') { Write-WCInfo 'Typical duration 10-30 minutes; it may sit at one percentage for a long time. Internet (Windows Update) is used as the repair source.' }
     elseif ($Mode -eq 'ScanHealth') { Write-WCInfo 'Typical duration 5-15 minutes.' }
 
-    if (Get-Command -Name Repair-WindowsImage -ErrorAction SilentlyContinue) {
+    $useNative = -not (Get-Command -Name Repair-WindowsImage -ErrorAction SilentlyContinue)
+    if (-not $useNative) {
         $params = @{ Online = $true; ErrorAction = 'Stop' }
         $params[$Mode] = $true
         try {
-            $r = Repair-WindowsImage @params
-            $state = [string]$r.ImageHealthState
+            $r = @(Repair-WindowsImage @params) | Where-Object { $_ -and $_.PSObject.Properties['ImageHealthState'] } | Select-Object -Last 1
+            if ($r) { $state = [string]$r.ImageHealthState }
+            if (-not $state) {
+                # Some builds return no health state after RestoreHealth; confirm with a quick CheckHealth.
+                Write-WinCareLog -Level 'WARN' -Message ('Repair-WindowsImage -{0} returned no ImageHealthState; verifying with CheckHealth.' -f $Mode)
+                $chk = @(Repair-WindowsImage -Online -CheckHealth -ErrorAction Stop) | Select-Object -Last 1
+                if ($chk) { $state = [string]$chk.ImageHealthState }
+            }
+            if (-not $state) { $useNative = $true }
         } catch {
             $err = $_.Exception.Message
-            $state = 'Error'
+            if ($err -match '800f0|0x800f') { $state = 'Error' }
+            else {
+                # The DISM PowerShell module itself failed (not a repair error): use dism.exe instead.
+                Write-WinCareLog -Level 'WARN' -Message ('Repair-WindowsImage failed ({0}); falling back to dism.exe.' -f $err)
+                $useNative = $true; $err = $null
+            }
         }
-    } else {
+    }
+    if ($useNative) {
         $res = Invoke-WinCareNativeTool -FilePath (Join-Path $env:windir 'System32\dism.exe') -ArgumentList @('/Online', '/Cleanup-Image', ('/' + $Mode)) -Name ('dism-' + $Mode)
         $log = $res.LogFile
-        if ($res.ExitCode -eq 0) { $state = 'Completed' } else { $state = 'Error'; $err = 'dism.exe exit code ' + $res.ExitCode }
+        if ($res.ExitCode -eq 0) { $state = 'Completed' }
+        else {
+            $state = 'Error'
+            $err = ('dism.exe exit code {0} (0x{1:X8})' -f $res.ExitCode, $res.ExitCode)
+            $hr = ([regex]::Match([string]$res.Output, '0x[0-9a-fA-F]{8}')).Value
+            if ($hr) { $err += ', error ' + $hr }
+        }
     }
     $dur = [Math]::Round(((Get-Date) - $start).TotalMinutes, 1)
 
@@ -175,8 +195,10 @@ function Invoke-WinCareDism {
         'Completed'    { $result = 'Success'; Write-WCOk ('dism.exe /{0} completed. Log: {1}' -f $Mode, $log) }
         default {
             $result = 'Failed'
+            if (-not $err) { $err = 'no result was returned' }
             Write-WCErr ('DISM {0} failed: {1}' -f $Mode, $err)
-            if ($err -match '800f081f|800f0906|800f0907') {
+            Write-WCInfo ('DISM log: {0}' -f (Join-Path $env:windir 'Logs\DISM\dism.log'))
+            if ($err -match '800f081f|800f0906|800f0907|800f0950|800f0915') {
                 Write-WCInfo 'Repair files could not be downloaded. Check internet/Windows Update, or use Windows installation media:'
                 Write-WCInfo '  DISM /Online /Cleanup-Image /RestoreHealth /Source:wim:X:\sources\install.wim:1 /LimitAccess'
             }
@@ -218,9 +240,19 @@ function Invoke-WinCareSfc {
     Start-Sleep -Seconds 2
     $cbs = Get-WinCareSfcCbsSummary -Since $since
 
+    if (-not $cbs.Readable -or (-not $cbs.Completed -and $cbs.Repaired -eq 0 -and $cbs.CannotRepair -eq 0)) {
+        # CBS.log locked or not written: use SFC's own console output (English phrases) as a second source.
+        $o = [string]$run.Output
+        if ($o -match 'did not find any integrity violations') { $cbs.Completed = $true; $cbs.Readable = $true }
+        elseif ($o -match 'unable to fix some of them') { $cbs.Completed = $true; $cbs.Readable = $true; if ($cbs.CannotRepair -eq 0) { $cbs.CannotRepair = 1 } }
+        elseif ($o -match 'successfully repaired') { $cbs.Completed = $true; $cbs.Readable = $true; if ($cbs.Repaired -eq 0) { $cbs.Repaired = 1 } }
+    }
     $result = 'Info'; $summary = ''
-    if (-not $cbs.Readable) {
-        $summary = 'CBS.log could not be read; see the SFC output log.'
+    if ($run.Output -match 'system repair pending|repair pending') {
+        $result = 'Partial'
+        $summary = 'A system repair is pending: RESTART Windows, then run SFC again.'
+    } elseif (-not $cbs.Readable) {
+        $summary = ('Result could not be determined (CBS.log unreadable). See {0}.' -f $run.LogFile)
     } elseif ($cbs.CannotRepair -gt 0) {
         $result = 'Failed'
         $summary = ('{0} file(s) could NOT be repaired, {1} repaired.' -f $cbs.CannotRepair, $cbs.Repaired)
@@ -343,7 +375,7 @@ function Reset-WinCareWindowsUpdate {
     Write-Host ' 3. Start the services that were running again'
     Write-WCInfo 'Effect: the update download cache is rebuilt. The visible update history list may be emptied; installed updates are NOT removed.'
     if ($Preview) { Write-WCInfo 'Preview only (-WhatIf): nothing was changed.'; return }
-    if (-not (Confirm-WinCareAction 'Reset Windows Update components now?')) { Write-WCInfo 'Cancelled.'; return }
+    if (-not (Confirm-WinCareAction 'Reset Windows Update components now?')) { return }
 
     $wasRunning = @{}
     foreach ($s in $services) {
@@ -396,7 +428,7 @@ function Invoke-WinCareComponentStoreAnalysis {
 function Invoke-WinCareComponentCleanup {
     if (-not (Assert-WinCareAdmin 'Component store cleanup')) { return }
     Write-WCInfo 'StartComponentCleanup removes superseded component versions. /ResetBase is NOT used, so installed updates stay uninstallable.'
-    if (-not (Confirm-WinCareAction 'Run DISM /StartComponentCleanup (5-30 minutes)?')) { Write-WCInfo 'Cancelled.'; return }
+    if (-not (Confirm-WinCareAction 'Run DISM /StartComponentCleanup (5-30 minutes)?')) { return }
     $r = Invoke-WinCareNativeTool -FilePath (Join-Path $env:windir 'System32\dism.exe') -ArgumentList @('/Online', '/Cleanup-Image', '/StartComponentCleanup') -Name 'dism-cleanup'
     $res = 'Success'
     if ($r.ExitCode -ne 0) { $res = 'Failed' }
@@ -467,7 +499,7 @@ function Invoke-WinCareRecommendedRepair {
     if ($reboot.IsPending) {
         Write-WCWarn ('A restart is pending (' + ($reboot.Reasons -join '; ') + '). Repairs are more reliable after restarting.')
     }
-    if (-not (Confirm-WinCareAction 'Start the repair sequence now?')) { Write-WCInfo 'Cancelled.'; return }
+    if (-not (Confirm-WinCareAction 'Start the repair sequence now?')) { return }
 
     $rp = New-WinCareRestorePoint -Description 'WinCare: before DISM/SFC repair'
     if ($rp -eq 'Failed' -and -not (Confirm-WinCareAction 'No restore point. Continue anyway? (DISM/SFC only replace system files with genuine copies)')) { return }
@@ -477,14 +509,39 @@ function Invoke-WinCareRecommendedRepair {
     Write-WCSection 'Step 3/3: SFC /scannow'
     $sfc = Invoke-WinCareSfc -Mode ScanNow
 
+    $rpText = switch ($rp) {
+        'Created'  { 'Created' }
+        'Recent'   { 'Skipped by Windows (one from the last 24 hours exists)' }
+        'NotAdmin' { 'Not created (needs Administrator)' }
+        default    { 'Not created (System Protection off or failed)' }
+    }
+    $dismText = 'not run'
+    if ($dism) {
+        $dismText = '{0} ({1} min)' -f $dism.State, $dism.DurationMin
+        if ($dism.Error) { $dismText += ' - ' + $dism.Error }
+    }
+    $sfcText = 'not run'
+    if ($sfc) { $sfcText = '{0}: {1}' -f $sfc.Result, $sfc.Summary }
+
     Write-WCTitle 'REPAIR SUMMARY'
-    Write-WCKeyValue 'Restore point' $rp
-    Write-WCKeyValue 'DISM' $(if ($dism) { '{0} ({1} min)' -f $dism.State, $dism.DurationMin } else { 'not run' })
-    Write-WCKeyValue 'SFC' $(if ($sfc) { $sfc.Summary } else { 'not run' })
+    Write-WCKeyValue 'Restore point' $rpText
+    $dc = [ConsoleColor]::Green
+    if (-not $dism -or $dism.State -notin 'Healthy', 'Completed') { $dc = [ConsoleColor]::Yellow }
+    Write-WCKeyValue 'DISM' $dismText $dc
+    $scol = [ConsoleColor]::Green
+    if (-not $sfc -or $sfc.Result -ne 'Success') { $scol = [ConsoleColor]::Yellow }
+    Write-WCKeyValue 'SFC' $sfcText $scol
+    if ($sfc -and $sfc.LogFile) { Write-WCKeyValue 'SFC output' $sfc.LogFile }
     $overall = 'Success'
-    if (($dism -and $dism.State -in 'Error', 'NonRepairable') -or ($sfc -and $sfc.Result -eq 'Failed')) { $overall = 'Failed' }
-    elseif ($sfc -and $sfc.Result -eq 'Partial') { $overall = 'Partial' }
-    Add-WinCareRepairHistory -Action 'Recommended repair sequence' -Target 'Windows' -Result $overall -Detail ('DISM {0}; SFC {1}' -f $(if ($dism) { $dism.State }), $(if ($sfc) { $sfc.Summary }))
+    if (-not $dism -or -not $sfc) { $overall = 'Failed' }
+    elseif ($dism.State -in 'Error', 'NonRepairable' -or $sfc.Result -eq 'Failed') { $overall = 'Failed' }
+    elseif ($sfc.Result -ne 'Success' -or $dism.State -eq 'Repairable') { $overall = 'Partial' }
+    Write-WCKeyValue 'Overall' $overall
+    Add-WinCareRepairHistory -Action 'Recommended repair sequence' -Target 'Windows' -Result $overall -Detail ('Restore point {0}; DISM {1}; SFC {2}' -f $rp, $dismText, $sfcText)
+    if ($dism -and $dism.State -eq 'Error') {
+        Write-WCWarn 'DISM could not repair the component store, so SFC may not be able to fix every file.'
+        Write-WCInfo 'Check that the PC has internet and that the Windows Update service is not disabled (menu 9 > [9]), then run this sequence again.'
+    }
     if ($sfc -and $sfc.Repaired -gt 0) { Write-WCWarn 'Files were repaired: RESTART Windows to load them.' }
     if ($sfc -and $sfc.CannotRepair -gt 0) { Write-WCInfo 'Restart, then run SFC /scannow once more. If files still cannot be repaired, an in-place upgrade is the reliable fix.' }
     if ($overall -eq 'Success') { Write-WCInfo 'Then test the problem again (e.g. open Settings). If Settings still fails: Windows Apps > Repair Windows Settings.' }

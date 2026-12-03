@@ -1,51 +1,277 @@
 {
-  "description": "Candidate optional services per profile. A candidate is only acted on after evidence checks (hardware/feature presence, dependencies, dependents) pass, a backup is written, a preview is shown and the user confirms.",
+  "description": "Optimization profiles. Services are only changed after evidence checks (hardware/feature presence, dependents), a backup, a preview and a typed YES. Every change is recorded in backups/<BackupId>.json and can be restored.",
   "profiles": {
     "Safe": {
       "changeServices": false,
-      "stopUserStartupApps": true,
       "cleanTemp": true,
-      "candidates": []
+      "candidates": [],
+      "summary": "No service changes. Cleans old temporary files and offers to disable broken or clearly optional startup entries.",
+      "disableRecommendedStartup": true,
+      "disableScheduledTasks": false
     },
     "Balanced": {
       "changeServices": true,
       "targetStartType": "Manual",
       "candidates": [
-        { "name": "DiagTrack", "reason": "Connected User Experiences and Telemetry", "evidenceCheck": "none" },
-        { "name": "dmwappushservice", "reason": "WAP push message routing (telemetry)", "evidenceCheck": "none" },
-        { "name": "MapsBroker", "reason": "Downloaded Maps Manager", "evidenceCheck": "none" },
-        { "name": "RetailDemo", "reason": "Retail demo mode", "evidenceCheck": "none" },
-        { "name": "WMPNetworkSvc", "reason": "Windows Media Player network sharing", "evidenceCheck": "none" },
-        { "name": "SysMain", "reason": "Superfetch; often reduces benefit on SSD-only systems", "evidenceCheck": "ssdOnly" }
-      ]
+        {
+          "name": "DiagTrack",
+          "reason": "Connected User Experiences and Telemetry",
+          "evidenceCheck": "none"
+        },
+        {
+          "name": "dmwappushservice",
+          "reason": "WAP push message routing (telemetry)",
+          "evidenceCheck": "none"
+        },
+        {
+          "name": "MapsBroker",
+          "reason": "Downloaded Maps Manager",
+          "evidenceCheck": "none"
+        },
+        {
+          "name": "RetailDemo",
+          "reason": "Retail demo mode",
+          "evidenceCheck": "none"
+        },
+        {
+          "name": "WMPNetworkSvc",
+          "reason": "Windows Media Player network sharing",
+          "evidenceCheck": "none"
+        },
+        {
+          "name": "SysMain",
+          "reason": "Superfetch; often reduces benefit on SSD-only systems",
+          "evidenceCheck": "ssdOnly"
+        }
+      ],
+      "summary": "Sets verified optional services to Manual (they can still start on demand) and stops them. Startup cleanup and temp cleanup.",
+      "disableRecommendedStartup": true,
+      "disableScheduledTasks": false,
+      "cleanTemp": true
     },
     "Aggressive": {
       "changeServices": true,
       "targetStartType": "Disabled",
       "requireRestorePoint": true,
       "candidates": [
-        { "name": "DiagTrack", "reason": "Telemetry", "evidenceCheck": "none" },
-        { "name": "dmwappushservice", "reason": "Telemetry routing", "evidenceCheck": "none" },
-        { "name": "MapsBroker", "reason": "Offline maps", "evidenceCheck": "none" },
-        { "name": "RetailDemo", "reason": "Retail demo", "evidenceCheck": "none" },
-        { "name": "WMPNetworkSvc", "reason": "Media sharing", "evidenceCheck": "none" },
-        { "name": "Fax", "reason": "Fax service", "evidenceCheck": "noFaxPrinter" },
-        { "name": "Spooler", "reason": "Print Spooler", "evidenceCheck": "noPrinters" },
-        { "name": "PrintNotify", "reason": "Printer extensions", "evidenceCheck": "noPrinters" },
-        { "name": "bthserv", "reason": "Bluetooth Support", "evidenceCheck": "noBluetoothAdapter" },
-        { "name": "BTAGService", "reason": "Bluetooth Audio Gateway", "evidenceCheck": "noBluetoothAdapter" },
-        { "name": "WbioSrvc", "reason": "Windows Biometric", "evidenceCheck": "noBiometricDevice" },
-        { "name": "TabletInputService", "reason": "Touch keyboard / pen", "evidenceCheck": "noTouchOrPen" },
-        { "name": "SensorService", "reason": "Sensors", "evidenceCheck": "noSensors" },
-        { "name": "lfsvc", "reason": "Geolocation", "evidenceCheck": "none" },
-        { "name": "XblAuthManager", "reason": "Xbox Live Auth", "evidenceCheck": "noXboxApps" },
-        { "name": "XblGameSave", "reason": "Xbox Live Game Save", "evidenceCheck": "noXboxApps" },
-        { "name": "XboxNetApiSvc", "reason": "Xbox Live Networking", "evidenceCheck": "noXboxApps" },
-        { "name": "XboxGipSvc", "reason": "Xbox accessories", "evidenceCheck": "noXboxApps" },
-        { "name": "RemoteRegistry", "reason": "Remote registry access", "evidenceCheck": "notDomainManaged" },
-        { "name": "SysMain", "reason": "Superfetch", "evidenceCheck": "ssdOnly" },
-        { "name": "WSearch", "reason": "Windows Search indexing (search still works, slower)", "evidenceCheck": "userOptIn" }
-      ]
+        {
+          "name": "DiagTrack",
+          "reason": "Telemetry",
+          "evidenceCheck": "none"
+        },
+        {
+          "name": "dmwappushservice",
+          "reason": "Telemetry routing",
+          "evidenceCheck": "none"
+        },
+        {
+          "name": "MapsBroker",
+          "reason": "Offline maps",
+          "evidenceCheck": "none"
+        },
+        {
+          "name": "RetailDemo",
+          "reason": "Retail demo",
+          "evidenceCheck": "none"
+        },
+        {
+          "name": "WMPNetworkSvc",
+          "reason": "Media sharing",
+          "evidenceCheck": "none"
+        },
+        {
+          "name": "Fax",
+          "reason": "Fax service",
+          "evidenceCheck": "noFaxPrinter"
+        },
+        {
+          "name": "Spooler",
+          "reason": "Print Spooler",
+          "evidenceCheck": "noPrinters"
+        },
+        {
+          "name": "PrintNotify",
+          "reason": "Printer extensions",
+          "evidenceCheck": "noPrinters"
+        },
+        {
+          "name": "bthserv",
+          "reason": "Bluetooth Support",
+          "evidenceCheck": "noBluetoothAdapter"
+        },
+        {
+          "name": "BTAGService",
+          "reason": "Bluetooth Audio Gateway",
+          "evidenceCheck": "noBluetoothAdapter"
+        },
+        {
+          "name": "WbioSrvc",
+          "reason": "Windows Biometric",
+          "evidenceCheck": "noBiometricDevice"
+        },
+        {
+          "name": "TabletInputService",
+          "reason": "Touch keyboard / pen",
+          "evidenceCheck": "noTouchOrPen"
+        },
+        {
+          "name": "SensorService",
+          "reason": "Sensors",
+          "evidenceCheck": "noSensors"
+        },
+        {
+          "name": "lfsvc",
+          "reason": "Geolocation",
+          "evidenceCheck": "none"
+        },
+        {
+          "name": "XblAuthManager",
+          "reason": "Xbox Live Auth",
+          "evidenceCheck": "noXboxApps"
+        },
+        {
+          "name": "XblGameSave",
+          "reason": "Xbox Live Game Save",
+          "evidenceCheck": "noXboxApps"
+        },
+        {
+          "name": "XboxNetApiSvc",
+          "reason": "Xbox Live Networking",
+          "evidenceCheck": "noXboxApps"
+        },
+        {
+          "name": "XboxGipSvc",
+          "reason": "Xbox accessories",
+          "evidenceCheck": "noXboxApps"
+        },
+        {
+          "name": "RemoteRegistry",
+          "reason": "Remote registry access",
+          "evidenceCheck": "notDomainManaged"
+        },
+        {
+          "name": "SysMain",
+          "reason": "Superfetch",
+          "evidenceCheck": "ssdOnly"
+        },
+        {
+          "name": "WSearch",
+          "reason": "Windows Search indexing (search still works, slower)",
+          "evidenceCheck": "userOptIn"
+        }
+      ],
+      "summary": "Disables optional services only when the hardware/feature evidence check passes, disables optional telemetry scheduled tasks, startup and temp cleanup. Requires a restore point.",
+      "disableRecommendedStartup": true,
+      "disableScheduledTasks": true,
+      "cleanTemp": true
     }
-  }
+  },
+  "tempCleanup": {
+    "minAgeHours": 48,
+    "userTemp": true,
+    "windowsTemp": true
+  },
+  "scheduledTaskCandidates": [
+    {
+      "path": "\\Microsoft\\Windows\\Application Experience\\",
+      "name": "Microsoft Compatibility Appraiser",
+      "reason": "Compatibility telemetry; heavy CPU/disk after updates"
+    },
+    {
+      "path": "\\Microsoft\\Windows\\Application Experience\\",
+      "name": "ProgramDataUpdater",
+      "reason": "Compatibility telemetry"
+    },
+    {
+      "path": "\\Microsoft\\Windows\\Customer Experience Improvement Program\\",
+      "name": "Consolidator",
+      "reason": "CEIP telemetry upload"
+    },
+    {
+      "path": "\\Microsoft\\Windows\\Customer Experience Improvement Program\\",
+      "name": "UsbCeip",
+      "reason": "USB CEIP telemetry"
+    },
+    {
+      "path": "\\Microsoft\\Windows\\Feedback\\Siuf\\",
+      "name": "DmClient",
+      "reason": "Feedback telemetry"
+    },
+    {
+      "path": "\\Microsoft\\Windows\\Feedback\\Siuf\\",
+      "name": "DmClientOnScenarioDownload",
+      "reason": "Feedback telemetry"
+    },
+    {
+      "path": "\\Microsoft\\Windows\\DiskDiagnostic\\",
+      "name": "Microsoft-Windows-DiskDiagnosticDataCollector",
+      "reason": "Disk diagnostic telemetry upload"
+    },
+    {
+      "path": "\\Microsoft\\Windows\\Maps\\",
+      "name": "MapsUpdateTask",
+      "reason": "Offline maps update"
+    },
+    {
+      "path": "\\Microsoft\\Windows\\Maps\\",
+      "name": "MapsToastTask",
+      "reason": "Offline maps notifications"
+    }
+  ],
+  "startupKnownOptional": [
+    {
+      "pattern": "(?i)spotify",
+      "reason": "Spotify starts itself at sign-in; it still works when opened manually."
+    },
+    {
+      "pattern": "(?i)discord",
+      "reason": "Discord auto-start; it still works when opened manually."
+    },
+    {
+      "pattern": "(?i)\\\\steam\\.exe|steamservice",
+      "reason": "Steam client auto-start; games still launch from Steam."
+    },
+    {
+      "pattern": "(?i)epicgameslauncher",
+      "reason": "Epic Games Launcher auto-start."
+    },
+    {
+      "pattern": "(?i)skype",
+      "reason": "Skype auto-start."
+    },
+    {
+      "pattern": "(?i)MicrosoftEdgeAutoLaunch|msedge\\.exe.*--no-startup-window",
+      "reason": "Edge startup boost: preloads Edge at sign-in."
+    },
+    {
+      "pattern": "(?i)ccleaner",
+      "reason": "CCleaner monitoring/auto-start."
+    },
+    {
+      "pattern": "(?i)utorrent|bittorrent|qbittorrent",
+      "reason": "Torrent client auto-start (uses disk and network in the background)."
+    },
+    {
+      "pattern": "(?i)adobe.*(updat|arm|acrotray|creative cloud)|AdobeGCInvoker|CCXProcess",
+      "reason": "Adobe helper/updater; Adobe apps still work when opened."
+    },
+    {
+      "pattern": "(?i)googledrivesync|GoogleUpdate",
+      "reason": "Google updater/helper auto-start."
+    },
+    {
+      "pattern": "(?i)iTunesHelper|AppleMobileDeviceHelper",
+      "reason": "Apple helper auto-start."
+    },
+    {
+      "pattern": "(?i)OneDriveSetup",
+      "reason": "Leftover OneDrive installer entry."
+    }
+  ],
+  "startupKeepPatterns": [
+    "(?i)SecurityHealth",
+    "(?i)windows defender|MsMpEng|antivirus|kaspersky|avast|avg|eset|bitdefender|mcafee|norton|symantec|sophos|trend micro|malwarebytes|sentinel|crowdstrike",
+    "(?i)realtek|rtkaud|nvidia|nvcpl|amd|radeon|igfx|intel|synaptics|elan|touchpad|dolby|waves|nahimic|maxxaudio",
+    "(?i)onedrive\\.exe|dropbox|googledrivefs"
+  ]
 }

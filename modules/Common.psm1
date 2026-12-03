@@ -168,8 +168,13 @@ function Confirm-WinCareAction {
     # Requires the user to type YES for actions that change the system.
     param([string]$Message)
     Write-WCWarn $Message
-    $answer = Read-Host ' Type YES to continue, anything else to cancel'
+    $answer = Read-Host ' Type YES (capital letters) to continue, anything else to cancel'
     $ok = ($answer -ceq 'YES')
+    if (-not $ok -and $answer -and $answer.Trim() -ieq 'yes') {
+        Write-WCWarn 'Cancelled: confirmation must be typed as YES in capital letters.'
+    } elseif (-not $ok) {
+        Write-WCInfo 'Cancelled. Nothing was changed.'
+    }
     Write-WinCareLog -Level 'INFO' -Message ('Confirmation "{0}" -> {1}' -f $Message, $ok)
     return $ok
 }

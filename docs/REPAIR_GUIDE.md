@@ -9,7 +9,7 @@ software (fixable here) or hardware (failing disk, overheating, too little RAM),
 | Symptom | First | If it persists |
 |---|---|---|
 | Settings closes immediately / does not open | [8] > [9] Diagnose Settings (look for a **NoControlPanel** policy) | [8] > [2] Repair Windows Settings, then [9] > [2] Recommended repair sequence |
-| Settings opens but is slow or freezes | [8] > [9] Diagnose Settings with launch test; check RAM %, free disk, HDD | [9] > [2] Recommended repair sequence, then [8] > [2] |
+| Settings opens but is slow or freezes | [8] > [9] Diagnose Settings with launch test. `OK (slow start)` = working but slow: check RAM %, free disk, HDD, [10] > [1] top processes, [10] > [2] startup | Freezes / closes: [9] > [2] Recommended repair sequence, then [8] > [2] |
 | Settings crashes with a fault module in `C:\Windows\...` | [9] > [2] Recommended repair sequence | Restart, SFC again; then in-place upgrade |
 | Settings crashes with a third-party fault module | Update/uninstall the software that owns that DLL | - |
 | Explorer / taskbar crashes | [5] > [3] Crash history (shows the shell extension) | [5] > [5] Shell extensions, uninstall the culprit |
@@ -17,7 +17,9 @@ software (fixable here) or hardware (failing disk, overheating, too little RAM),
 | Teams slow / blank / will not sign in | [8] > [4] Clear Teams cache | [8] > [3] Reset Teams |
 | Store will not download | [8] > [5] wsreset; check Disabled services | [9] > [10] Reset Windows Update |
 | Windows Update keeps failing | [9] > [9] Windows Update diagnostics | [9] > [2], then [9] > [10] |
-| Slow restart / "Task Host Window" | [7] Slow Restart Analyzer, measured restart | Fix the named service/app (Phase 4 can change startup types) |
+| Slow restart / "Task Host Window" | [7] Slow Restart Analyzer, measured restart | Fix the named service/app: [4] > [13]/[14] or [10] > [3] scheduled tasks |
+| Slow sign-in, many programs start by themselves | [10] > [2] Startup applications | [10] > [6] Balanced profile ([10] > [7] to preview) |
+| 9-2 summary shows DISM `Error` | Internet / Windows Update service ([9] > [9]); see `C:\Windows\Logs\DISM\dism.log` | DISM with installation media as source (command printed on screen) |
 
 ## What each repair changes
 

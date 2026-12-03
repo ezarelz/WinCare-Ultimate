@@ -442,6 +442,7 @@ function Get-WinCareAppxInfrastructure {
         ForEach-Object { [pscustomobject]@{ Name = $_.Name; State = $_.State; StartMode = $_.StartMode } })
     $repo = Join-Path $env:ProgramData 'Microsoft\Windows\AppRepository\StateRepository-Machine.srd'
     $deploy = @(Get-WinCareAppxDeploymentErrors -Days 7)
+    $sum = @(Get-WinCareAppxDeploymentSummary -Errors $deploy)
     $f = @()
     foreach ($s in ($svc | Where-Object { $_.StartMode -eq 'Disabled' })) {
         $f += New-WinCareFinding -Severity 'Critical' -Area 'AppX infrastructure' -Message ('{0} is Disabled: modern apps (Settings, Store, Photos...) cannot install or update correctly.' -f $s.Name)
@@ -449,10 +450,17 @@ function Get-WinCareAppxInfrastructure {
     if (-not (Test-Path -LiteralPath $repo)) {
         $f += New-WinCareFinding -Severity 'Critical' -Area 'AppX infrastructure' -Message 'The AppX state repository database is missing.'
     }
-    if ($deploy.Count -ge 10) {
-        $f += New-WinCareFinding -Severity 'Warning' -Area 'AppX infrastructure' -Message ('{0} AppX deployment errors in 7 days.' -f $deploy.Count)
+    $bad = @($sum | Where-Object { -not $_.Benign })
+    $badCount = ($bad | Measure-Object -Property Count -Sum).Sum
+    if (-not $badCount) { $badCount = 0 }
+    if ($badCount -ge 10) {
+        $top = ($bad | Select-Object -First 3 | ForEach-Object { '{0} {1} x{2}' -f $_.Package, $_.HResult, $_.Count }) -join '; '
+        $f += New-WinCareFinding -Severity 'Warning' -Area 'AppX infrastructure' -Message ('{0} of {1} AppX deployment errors in 7 days need attention. Top: {2}' -f $badCount, $deploy.Count, $top) `
+            -Recommendation 'See [9] > [12] for the list per app; repair those apps with [8] > [8] (re-register).'
+    } elseif ($deploy.Count -ge 10) {
+        $f += New-WinCareFinding -Severity 'Info' -Area 'AppX infrastructure' -Message ('{0} AppX deployment errors in 7 days, mostly harmless update retries (app was open, already installed).' -f $deploy.Count)
     }
-    return [pscustomobject]@{ Services = $svc; StateRepositoryPresent = (Test-Path -LiteralPath $repo); DeployErrors7d = $deploy.Count; Findings = $f }
+    return [pscustomobject]@{ Services = $svc; StateRepositoryPresent = (Test-Path -LiteralPath $repo); DeployErrors7d = $deploy.Count; DeploySummary = $sum; Findings = $f }
 }
 
 # ---------------------------------------------------------------------------
@@ -608,7 +616,8 @@ function Show-WinCareRepairMenu {
                 $x = Get-WinCareAppxInfrastructure
                 $x.Services | Format-Table Name, State, StartMode -AutoSize | Out-String | Out-Host
                 Write-WCKeyValue 'State repository' $x.StateRepositoryPresent
-                Write-WCKeyValue 'Deployment errors (7d)' $x.DeployErrors7d
+                Write-WCSection 'Deployment errors (7 days)'
+                Show-WinCareAppxDeploymentSummary -Summary $x.DeploySummary
                 Write-WCFindings -Findings $x.Findings
                 Wait-WinCareKey
             }

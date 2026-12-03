@@ -77,9 +77,77 @@ function Get-WinCareAppxDeploymentErrors {
         if ($Match -and $msg -notmatch [regex]::Escape($Match)) { continue }
         $first = ($msg -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -First 1)
         if ($first -and $first.Length -gt 220) { $first = $first.Substring(0, 220) + '...' }
-        [pscustomobject]@{ Time = $e.TimeCreated; Id = $e.Id; Message = $first }
+        # Package full name (Name_Version_Arch_ResourceId_PublisherId) and HRESULT are language-independent.
+        $pkg = ''
+        $pm = [regex]::Match($msg, '\b([A-Za-z0-9][A-Za-z0-9.\-]*)_\d+(\.\d+){1,3}_[A-Za-z0-9]+_[^_\s]*_[a-z0-9]{13}\b')
+        if ($pm.Success) { $pkg = $pm.Groups[1].Value }
+        $hr = ([regex]::Match($msg, '0x8[0-9A-Fa-f]{7}')).Value.ToUpper() -replace '^0X', '0x'
+        [pscustomobject]@{ Time = $e.TimeCreated; Id = $e.Id; Package = $pkg; HResult = $hr; Message = $first }
     }
     return @($rows)
+}
+
+# AppX deployment HRESULTs. Benign = expected during normal Store updates, not a defect.
+$script:AppxErrorCodes = @{
+    '0x80073D02' = @{ Benign = $true;  Text = 'App was open during an update; Windows retries when it is closed' }
+    '0x80073CFB' = @{ Benign = $true;  Text = 'Same version already installed' }
+    '0x80073D06' = @{ Benign = $true;  Text = 'A newer version is already installed' }
+    '0x80073CF1' = @{ Benign = $true;  Text = 'Package not found (removal of an app that is not installed)' }
+    '0x80073CF0' = @{ Benign = $false; Text = 'Package file could not be opened (download/cache problem)' }
+    '0x80073CF3' = @{ Benign = $false; Text = 'Dependency or conflict check failed' }
+    '0x80073CF6' = @{ Benign = $false; Text = 'Package could not be registered' }
+    '0x80073CF9' = @{ Benign = $false; Text = 'Install failed' }
+    '0x80073CFA' = @{ Benign = $false; Text = 'Removal failed' }
+    '0x80073D01' = @{ Benign = $false; Text = 'Blocked by policy' }
+    '0x80073D05' = @{ Benign = $false; Text = 'Old app data could not be deleted' }
+    '0x80070005' = @{ Benign = $false; Text = 'Access denied' }
+    '0x80070002' = @{ Benign = $false; Text = 'File not found' }
+}
+
+function Get-WinCareAppxDeploymentSummary {
+    # Groups deployment errors by package + HRESULT. One failed install usually logs several events.
+    param([int]$Days = 7, [object[]]$Errors)
+    if (-not $PSBoundParameters.ContainsKey('Errors')) { $Errors = @(Get-WinCareAppxDeploymentErrors -Days $Days) }
+    $groups = $Errors | Group-Object { '{0}|{1}' -f $_.Package, $_.HResult }
+    $rows = foreach ($g in $groups) {
+        $f = $g.Group[0]
+        $known = $null
+        if ($f.HResult -and $script:AppxErrorCodes.ContainsKey($f.HResult)) { $known = $script:AppxErrorCodes[$f.HResult] }
+        $benign = $false; $meaning = 'Unknown code (see Message)'
+        if ($known) { $benign = $known.Benign; $meaning = $known.Text }
+        elseif (-not $f.HResult) { $meaning = 'No error code in the event text' }
+        [pscustomobject]@{
+            Package  = $(if ($f.Package) { $f.Package } else { '(not named)' })
+            HResult  = $f.HResult
+            Count    = $g.Count
+            LastTime = ($g.Group | Sort-Object Time -Descending | Select-Object -First 1).Time
+            Benign   = $benign
+            Meaning  = $meaning
+            Message  = $f.Message
+        }
+    }
+    return @($rows | Sort-Object @{ E = { $_.Benign } }, @{ E = { $_.Count }; Descending = $true })
+}
+
+function Show-WinCareAppxDeploymentSummary {
+    param([object[]]$Summary)
+    if (-not $Summary) { $Summary = Get-WinCareAppxDeploymentSummary }
+    if ($Summary.Count -eq 0) { Write-WCOk 'No AppX deployment errors in 7 days.'; return }
+    $total = ($Summary | Measure-Object -Property Count -Sum).Sum
+    $benign = ($Summary | Where-Object { $_.Benign } | Measure-Object -Property Count -Sum).Sum
+    if (-not $benign) { $benign = 0 }
+    Write-WCKeyValue 'Error events (7d)' $total
+    Write-WCKeyValue 'Harmless (update retries)' $benign
+    Write-WCKeyValue 'Needing attention' ($total - $benign)
+    $Summary | Select-Object -First 15 | Format-Table Package, HResult, Count, LastTime, @{ N = 'Type'; E = { if ($_.Benign) { 'harmless' } else { 'PROBLEM' } } }, Meaning -AutoSize -Wrap |
+        Out-String -Width 220 | Out-Host
+    $probs = @($Summary | Where-Object { -not $_.Benign -and $_.Package -ne '(not named)' } | Select-Object -ExpandProperty Package -Unique)
+    if ($probs.Count -gt 0) {
+        Write-WCInfo ('Repair the listed apps with [8] Apps > [8] Repair any app (re-register first). Affected: ' + ($probs -join ', '))
+        if ($probs -match 'ImmersiveControlPanel') { Write-WCInfo 'Settings (windows.immersivecontrolpanel) is affected: use [8] > [2].' }
+        if ($probs -match 'WindowsStore|StorePurchaseApp|DesktopAppInstaller') { Write-WCInfo 'Store components are affected: use [8] > [5], and [9] > [9] for Windows Update.' }
+    }
+    Write-WCInfo 'Errors that stop after a successful update are history only: the count drops as the 7-day window moves on.'
 }
 
 function Show-WinCareAppRegistration {
@@ -576,8 +644,8 @@ function Show-WinCareAppsMenu {
                 if ($bad.Count -gt 0) { $bc = [ConsoleColor]::Red }
                 Write-WCKeyValue 'With problems' $bad.Count $bc
                 if ($bad.Count -gt 0) { $bad | Format-Table Name, Version, Status, Issues -AutoSize | Out-String -Width 220 | Out-Host }
-                $de = Get-WinCareAppxDeploymentErrors -Days 7
-                Write-WCKeyValue 'Deployment errors (7d)' $de.Count
+                Write-WCSection 'Deployment errors (7 days)'
+                Show-WinCareAppxDeploymentSummary
                 Wait-WinCareKey
             }
             '2' { Repair-WinCareWindowsSettings; Wait-WinCareKey }

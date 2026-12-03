@@ -1,0 +1,49 @@
+# Architecture
+
+## Layers
+
+```text
+WinCare.cmd  --(powershell.exe -ExecutionPolicy Bypass, process scope)-->  WinCare.ps1
+                                                                              |
+                         parameters (-Scan, -Optimize, ...) or interactive menu
+                                                                              |
+   modules/Common.psm1    state, config loader, logging, console output, admin check, JSON/CSV export
+   modules/System.psm1    OS, CPU, memory, disks, uptime, pending reboot, dashboard      (read-only)
+   modules/Process.psm1   2-sample CPU%, critical processes, top lists, crash/hang log    (read-only)
+   modules/Services.psm1  inventory, dependencies, svchost map, protection rules          (read-only in v0.1)
+```
+
+Every module imports `Common.psm1` and exports only `*-WinCare*` functions, so each module can
+be imported alone (tests do this).
+
+## Data flow
+
+1. `Initialize-WinCare -Root <folder>` creates `logs/ reports/ backups/` and opens the daily log.
+2. Collector functions (`Get-WinCare*`) return plain `PSCustomObject` data, never formatted text.
+3. Findings are `New-WinCareFinding` objects (`Severity`, `Area`, `Message`, `Recommendation`).
+4. `Show-WinCare*` functions render collector output; `Export-WinCareJson` writes the same objects.
+
+Keeping collection and display separate lets the menu, `-Scan` switches, the future background
+agent and HTML reports share one code path.
+
+## Design choices
+
+| Choice | Reason |
+|---|---|
+| CIM perf classes (`Win32_PerfFormattedData_*`) instead of `Get-Counter` | Counter paths are localized (e.g. Indonesian Windows); class names are not. |
+| Per-process CPU from two `Get-Process` samples | Works without admin; normalized to logical CPUs like Task Manager. |
+| `Write-Host -ForegroundColor` for colors | Works identically in Windows Terminal, PowerShell console and classic CMD. |
+| ASCII-only source files | Windows PowerShell 5.1 reads BOM-less scripts as ANSI; non-ASCII would corrupt. |
+| CRLF enforced by `.gitattributes` | CMD and PS 5.1 can misparse LF-only scripts. |
+| Crash detection from Application log IDs 1000/1002 | Real evidence instead of guessing; readable without admin. |
+| Failed service = Auto + not running + exit code not 0/1077 | Trigger-start services stop normally with exit code 0. |
+
+## Phase map
+
+| Phase | Modules |
+|---|---|
+| 1 (done) | Common, System, Process, Services (read-only) |
+| 2 | Explorer, TaskHost, Shutdown |
+| 3 | Apps, Repair |
+| 4 | Optimizer, service changes + backup/restore in Services |
+| 5 | Monitor, background/*, Reporting (HTML, ZIP) |

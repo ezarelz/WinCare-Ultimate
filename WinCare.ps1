@@ -12,6 +12,10 @@
     .\WinCare.ps1 -Scan Full
 .EXAMPLE
     .\WinCare.ps1 -Scan Shutdown
+.EXAMPLE
+    .\WinCare.ps1 -Repair WindowsSettings
+.EXAMPLE
+    .\WinCare.ps1 -Repair SystemFiles -WhatIf
 #>
 param(
     [switch]$Menu,
@@ -19,6 +23,7 @@ param(
     [string]$Scan,
     [ValidateSet('Safe', 'Balanced', 'Aggressive')]
     [string]$Optimize,
+    [ValidateSet('SystemFiles', 'WindowsSettings', 'TeamsCache', 'Teams', 'Store', 'WindowsUpdate', 'QuickCheck')]
     [string]$Repair,
     [ValidateSet('Start', 'Stop', 'Status')]
     [string]$Monitor,
@@ -37,7 +42,7 @@ if ($PSVersionTable.PSVersion.Major -lt 5) {
     exit 1
 }
 
-foreach ($m in @('Common', 'System', 'Process', 'Services', 'Explorer', 'TaskHost', 'Shutdown')) {
+foreach ($m in @('Common', 'System', 'Process', 'Services', 'Explorer', 'TaskHost', 'Shutdown', 'Apps', 'Repair')) {
     Import-Module (Join-Path (Join-Path $Root 'modules') ($m + '.psm1')) -Force -DisableNameChecking
 }
 
@@ -53,22 +58,26 @@ function Invoke-WinCareFullDiagnostics {
     $started = Get-Date
     Write-WinCareLog -Message 'Full diagnostics started.'
 
-    Write-WCInfo '[1/6] Collecting system information...'
+    Write-WCInfo '[1/7] Collecting system information...'
     $system = Get-WinCareSystemOverview
-    Write-WCInfo '[2/6] Sampling processes and reading crash history...'
+    Write-WCInfo '[2/7] Sampling processes and reading crash history...'
     $proc = Get-WinCareProcessReport
-    Write-WCInfo '[3/6] Scanning services...'
+    Write-WCInfo '[3/7] Scanning services...'
     $svc = Get-WinCareServiceReport
-    Write-WCInfo '[4/6] Checking Explorer and shell extensions...'
+    Write-WCInfo '[4/7] Checking Explorer and shell extensions...'
     $explorer = Get-WinCareExplorerReport
-    Write-WCInfo '[5/6] Checking Task Host...'
+    Write-WCInfo '[5/7] Checking Task Host...'
     $taskhost = Get-WinCareTaskHostDiagnostics -SkipFailedTasks
-    Write-WCInfo '[6/6] Analyzing restarts and shutdowns (30 days)...'
+    Write-WCInfo '[6/7] Analyzing restarts and shutdowns (30 days)...'
     $shutdown = New-WinCareShutdownReport -Days 30 -NoExport
+    Write-WCInfo '[7/7] Checking Windows Settings, AppX infrastructure and Windows Update...'
+    $settings = Get-WinCareSettingsDiagnosis
+    $appxInfra = Get-WinCareAppxInfrastructure
+    $wu = Get-WinCareWindowsUpdateDiagnosis
 
     # The generic Task Host Window hint is useful in its own module, not in the combined summary.
     $thFindings = @($taskhost.Findings | Where-Object { $_.Area -ne 'Task Host Window' })
-    $findings = @($system.Findings) + @($proc.Findings) + @($svc.Findings) + @($explorer.Findings) + $thFindings + @($shutdown.Findings)
+    $findings = @($system.Findings) + @($proc.Findings) + @($svc.Findings) + @($explorer.Findings) + $thFindings + @($shutdown.Findings) + @($settings.Findings) + @($appxInfra.Findings) + @($wu.Findings)
     $order = @{ 'Critical' = 0; 'Warning' = 1; 'Info' = 2 }
     $findings = @($findings | Sort-Object { $order[$_.Severity] })
 
@@ -87,6 +96,9 @@ function Invoke-WinCareFullDiagnostics {
         Explorer  = $explorer
         TaskHost  = $taskhost
         Shutdown  = ($shutdown | Select-Object -Property * -ExcludeProperty ReportPath)
+        Settings  = $settings
+        AppxInfrastructure = $appxInfra
+        WindowsUpdate = $wu
     }
     $path = Export-WinCareJson -Name 'full-diagnostics' -Data $report
     Write-WinCareLog -Message ('Full diagnostics finished: {0} critical, {1} warning, {2} info.' -f $report.FindingCounts.Critical, $report.FindingCounts.Warning, $report.FindingCounts.Info)
@@ -162,14 +174,16 @@ function Show-WinCareMainMenu {
         Write-Host ' [5] Explorer.exe Repair'
         Write-Host ' [6] Task Host Diagnostics'
         Write-Host ' [7] Slow Restart & Shutdown Analyzer'
+        Write-Host ' [8] Windows Apps & AppX Repair'
+        Write-Host ' [9] Windows System Repair'
         if (-not (Test-WinCareAdmin)) {
             Write-Host ' [A] Relaunch as Administrator' -ForegroundColor Yellow
         }
         Write-Host ' [L] Open logs and reports folder'
         Write-Host ' [0] Exit'
         Write-Host ''
-        Write-Host ' Next phases add: Settings/Teams/Store and system file repair (DISM/SFC),' -ForegroundColor DarkGray
-        Write-Host ' optimization profiles, background monitor, HTML reports.' -ForegroundColor DarkGray
+        Write-Host ' Next phases add: optimization profiles with backup/restore,' -ForegroundColor DarkGray
+        Write-Host ' background monitor, HTML reports and ZIP export.' -ForegroundColor DarkGray
         Write-Host ('=' * 60) -ForegroundColor DarkCyan
 
         $c = Read-WinCareChoice
@@ -182,6 +196,8 @@ function Show-WinCareMainMenu {
                 '5' { Show-WinCareExplorerMenu }
                 '6' { Show-WinCareTaskHostMenu }
                 '7' { Show-WinCareShutdownMenu }
+                '8' { Show-WinCareAppsMenu }
+                '9' { Show-WinCareRepairMenu }
                 { $_ -eq 'A' -or $_ -eq 'a' } {
                     if (Start-WinCareElevated -Arguments @('-Menu')) { return }
                     Wait-WinCareKey
@@ -230,7 +246,17 @@ try {
     }
     elseif ($Report)   { [void](Invoke-WinCareFullDiagnostics -Quiet) }
     elseif ($Optimize) { Write-WinCareNotYet -Feature ('Optimization profile ' + $Optimize) -Phase 4; $exitCode = 2 }
-    elseif ($Repair)   { Write-WinCareNotYet -Feature ('Repair ' + $Repair) -Phase 3; $exitCode = 2 }
+    elseif ($Repair) {
+        switch ($Repair) {
+            'SystemFiles'     { Invoke-WinCareRecommendedRepair -Preview:$WhatIf }
+            'WindowsSettings' { Repair-WinCareWindowsSettings -Preview:$WhatIf }
+            'TeamsCache'      { Clear-WinCareTeamsCache -Preview:$WhatIf }
+            'Teams'           { Repair-WinCareTeams -Preview:$WhatIf }
+            'Store'           { Repair-WinCareStore -Preview:$WhatIf }
+            'WindowsUpdate'   { Reset-WinCareWindowsUpdate -Preview:$WhatIf }
+            'QuickCheck'      { $q = Get-WinCareQuickHealth; Write-WCFindings -Findings $q.Findings; Write-WCOk ('Report saved: ' + (Export-WinCareJson -Name 'quick-health' -Data $q)) }
+        }
+    }
     elseif ($Monitor)  { Write-WinCareNotYet -Feature 'Background monitoring' -Phase 5; $exitCode = 2 }
     elseif ($Restore)  { Write-WinCareNotYet -Feature 'Restore' -Phase 4; $exitCode = 2 }
     else               { Show-WinCareMainMenu }

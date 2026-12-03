@@ -14,6 +14,9 @@ WinCare.cmd  --(powershell.exe -ExecutionPolicy Bypass, process scope)-->  WinCa
    modules/Explorer.psm1  shell status, crash->extension matching, restart, cache cleanup
    modules/TaskHost.psm1  taskhostw instances, hosted DLLs, running and failed tasks         (read-only)
    modules/Shutdown.psm1  restart history, boot/shutdown diagnostics, SCM timeouts, blockers, measured restart
+   modules/Apps.psm1      AppX scan, Settings diagnosis/launch test/repair, Teams, Store, any-app reset/re-register
+   modules/Repair.psm1    restore point, DISM (Repair-WindowsImage), SFC + CBS.log parsing, CHKDSK scan,
+                          Windows Update diagnosis/reset, component store, AppX infrastructure, quick health
 ```
 
 Every module imports `Common.psm1` and exports only `*-WinCare*` functions, so each module can
@@ -45,6 +48,11 @@ agent and HTML reports share one code path.
 | Measured vs estimated kept separate | A marker written by WinCare is a real measurement; log timestamps are an estimate. |
 | Explorer crash fault module matched to shell-extension DLLs | Names the responsible extension from evidence instead of guessing. |
 | Explorer is stopped only in the current session | Other users' shells are never touched. |
+| DISM via `Repair-WindowsImage` | `ImageHealthState` is an enum, not localized text. |
+| SFC result from CBS.log `[SR]` lines | SFC's console text is localized and its exit code is not informative. |
+| Native tools run with redirected output + polling | Live progress line on screen and the full output saved to `reports\`. |
+| Windows Update reset renames folders | `.wincare-<time>.bak` folders can be renamed back. |
+| Repair history as JSON Lines | Append-only, survives partial writes, no PS 5.1 array-unwrapping quirks. |
 
 ## Phase map
 
@@ -52,6 +60,6 @@ agent and HTML reports share one code path.
 |---|---|
 | 1 (done) | Common, System, Process, Services (read-only) |
 | 2 (done) | Explorer, TaskHost, Shutdown |
-| 3 | Apps, Repair |
+| 3 (done) | Apps, Repair |
 | 4 | Optimizer, service changes + backup/restore in Services |
 | 5 | Monitor, background/*, Reporting (HTML, ZIP) |

@@ -188,6 +188,46 @@ function Test-WinCareAdmin {
     }
 }
 
+function Assert-WinCareAdmin {
+    # Prints guidance and returns $false when the current process is not elevated.
+    param([string]$Action = 'This action')
+    if (Test-WinCareAdmin) { return $true }
+    Write-WCWarn ($Action + ' requires Administrator.')
+    Write-WCInfo 'Use main menu [A] to relaunch WinCare as Administrator, or run WinCare.cmd from an elevated terminal.'
+    return $false
+}
+
+function Add-WinCareRepairHistory {
+    # Appends one record to logs/repair-history.jsonl (JSON Lines: one object per line).
+    param(
+        [Parameter(Mandatory = $true)][string]$Action,
+        [string]$Target = '',
+        [ValidateSet('Success', 'Partial', 'Failed', 'Skipped', 'Info')][string]$Result = 'Info',
+        [string]$Detail = ''
+    )
+    $file = Join-Path (Join-Path $script:WC.Root 'logs') 'repair-history.jsonl'
+    $rec = [pscustomobject]@{
+        Time    = (Get-Date).ToString('s')
+        Session = $script:WC.SessionId
+        Action  = $Action
+        Target  = $Target
+        Result  = $Result
+        Detail  = $Detail
+        Admin   = (Test-WinCareAdmin)
+    }
+    try { Add-Content -LiteralPath $file -Value ($rec | ConvertTo-Json -Compress -Depth 4) -Encoding UTF8 } catch { }
+    Write-WinCareLog -Level 'CHANGE' -Message ('Repair {0} [{1}] -> {2}. {3}' -f $Action, $Target, $Result, $Detail)
+}
+
+function Get-WinCareRepairHistory {
+    $file = Join-Path (Join-Path $script:WC.Root 'logs') 'repair-history.jsonl'
+    if (-not (Test-Path -LiteralPath $file)) { return @() }
+    $rows = foreach ($line in (Get-Content -LiteralPath $file -Encoding UTF8)) {
+        if ($line.Trim()) { try { $line | ConvertFrom-Json } catch { } }
+    }
+    return @($rows)
+}
+
 function Start-WinCareElevated {
     # Relaunches WinCare in a new elevated console (UAC prompt). Bypass is process-scoped only.
     param([string[]]$Arguments = @('-Menu'))

@@ -2,7 +2,7 @@
 $exe = 'powershell.exe'
 if ($PSVersionTable.PSEdition -eq 'Core') { $exe = 'pwsh.exe' }
 $failed = 0
-foreach ($t in @('Test-System.ps1', 'Test-Processes.ps1', 'Test-Services.ps1', 'Test-Phase2.ps1')) {
+foreach ($t in @('Test-System.ps1', 'Test-Processes.ps1', 'Test-Services.ps1', 'Test-Phase2.ps1', 'Test-Repair.ps1')) {
     Write-Host ''
     & $exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot $t)
     if ($LASTEXITCODE -ne 0) { $failed++ }

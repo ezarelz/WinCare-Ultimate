@@ -1,6 +1,6 @@
 {
   "appName": "WinCare Ultimate - Shell Edition",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "tagline": "Diagnose. Optimize. Repair. Stabilize.",
   "paths": {
     "logs": "logs",

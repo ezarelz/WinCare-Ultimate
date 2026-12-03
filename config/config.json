@@ -1,0 +1,55 @@
+{
+  "appName": "WinCare Ultimate - Shell Edition",
+  "version": "0.1.0",
+  "tagline": "Diagnose. Optimize. Repair. Stabilize.",
+  "paths": {
+    "logs": "logs",
+    "reports": "reports",
+    "backups": "backups"
+  },
+  "ui": {
+    "useAnsiColors": "auto",
+    "showDashboardOnMenu": true
+  },
+  "logging": {
+    "level": "Info",
+    "retentionDays": 30
+  },
+  "safety": {
+    "requireConfirmationForChanges": true,
+    "createRestorePointBeforeAggressive": true,
+    "neverTerminateProcesses": [
+      "svchost.exe",
+      "taskhostw.exe",
+      "csrss.exe",
+      "wininit.exe",
+      "winlogon.exe",
+      "lsass.exe",
+      "services.exe",
+      "smss.exe",
+      "System",
+      "Registry",
+      "MsMpEng.exe"
+    ]
+  },
+  "monitoredProcesses": [
+    "explorer",
+    "svchost",
+    "taskhostw",
+    "SystemSettings",
+    "RuntimeBroker",
+    "SearchHost",
+    "StartMenuExperienceHost",
+    "ShellExperienceHost",
+    "ApplicationFrameHost",
+    "ms-teams",
+    "Teams"
+  ],
+  "thresholds": {
+    "processCpuPercentWarn": 25,
+    "processWorkingSetMBWarn": 1024,
+    "processHandleCountWarn": 10000,
+    "systemMemoryPercentWarn": 85,
+    "diskFreePercentWarn": 10
+  }
+}

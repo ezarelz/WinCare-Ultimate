@@ -1,0 +1,10 @@
+# Windows scripts must keep CRLF line endings, or CMD and PowerShell 5.1
+# may misparse them after a checkout on Linux/macOS.
+*.ps1   text eol=crlf
+*.psm1  text eol=crlf
+*.psd1  text eol=crlf
+*.cmd   text eol=crlf
+*.bat   text eol=crlf
+*.json  text eol=crlf
+*.md    text eol=lf
+*.zip   binary

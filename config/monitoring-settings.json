@@ -1,0 +1,17 @@
+{
+  "intervalSeconds": 60,
+  "scheduledTaskName": "WinCare Ultimate Monitor",
+  "runAtLogon": true,
+  "maxLogSizeMB": 10,
+  "alerts": {
+    "systemCpuPercent": 90,
+    "systemMemoryPercent": 90,
+    "sustainedSamples": 3
+  },
+  "watchServices": ["Dnscache", "Dhcp", "AudioSrv", "WSearch", "Spooler"],
+  "watchProcesses": ["explorer", "StartMenuExperienceHost", "ShellExperienceHost", "SearchHost"],
+  "autoRemediation": {
+    "enabled": false,
+    "note": "The agent never kills critical processes or disables services. Remediation is manual through the CLI."
+  }
+}

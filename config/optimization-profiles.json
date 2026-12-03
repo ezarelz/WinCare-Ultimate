@@ -1,0 +1,51 @@
+{
+  "description": "Candidate optional services per profile. A candidate is only acted on after evidence checks (hardware/feature presence, dependencies, dependents) pass, a backup is written, a preview is shown and the user confirms.",
+  "profiles": {
+    "Safe": {
+      "changeServices": false,
+      "stopUserStartupApps": true,
+      "cleanTemp": true,
+      "candidates": []
+    },
+    "Balanced": {
+      "changeServices": true,
+      "targetStartType": "Manual",
+      "candidates": [
+        { "name": "DiagTrack", "reason": "Connected User Experiences and Telemetry", "evidenceCheck": "none" },
+        { "name": "dmwappushservice", "reason": "WAP push message routing (telemetry)", "evidenceCheck": "none" },
+        { "name": "MapsBroker", "reason": "Downloaded Maps Manager", "evidenceCheck": "none" },
+        { "name": "RetailDemo", "reason": "Retail demo mode", "evidenceCheck": "none" },
+        { "name": "WMPNetworkSvc", "reason": "Windows Media Player network sharing", "evidenceCheck": "none" },
+        { "name": "SysMain", "reason": "Superfetch; often reduces benefit on SSD-only systems", "evidenceCheck": "ssdOnly" }
+      ]
+    },
+    "Aggressive": {
+      "changeServices": true,
+      "targetStartType": "Disabled",
+      "requireRestorePoint": true,
+      "candidates": [
+        { "name": "DiagTrack", "reason": "Telemetry", "evidenceCheck": "none" },
+        { "name": "dmwappushservice", "reason": "Telemetry routing", "evidenceCheck": "none" },
+        { "name": "MapsBroker", "reason": "Offline maps", "evidenceCheck": "none" },
+        { "name": "RetailDemo", "reason": "Retail demo", "evidenceCheck": "none" },
+        { "name": "WMPNetworkSvc", "reason": "Media sharing", "evidenceCheck": "none" },
+        { "name": "Fax", "reason": "Fax service", "evidenceCheck": "noFaxPrinter" },
+        { "name": "Spooler", "reason": "Print Spooler", "evidenceCheck": "noPrinters" },
+        { "name": "PrintNotify", "reason": "Printer extensions", "evidenceCheck": "noPrinters" },
+        { "name": "bthserv", "reason": "Bluetooth Support", "evidenceCheck": "noBluetoothAdapter" },
+        { "name": "BTAGService", "reason": "Bluetooth Audio Gateway", "evidenceCheck": "noBluetoothAdapter" },
+        { "name": "WbioSrvc", "reason": "Windows Biometric", "evidenceCheck": "noBiometricDevice" },
+        { "name": "TabletInputService", "reason": "Touch keyboard / pen", "evidenceCheck": "noTouchOrPen" },
+        { "name": "SensorService", "reason": "Sensors", "evidenceCheck": "noSensors" },
+        { "name": "lfsvc", "reason": "Geolocation", "evidenceCheck": "none" },
+        { "name": "XblAuthManager", "reason": "Xbox Live Auth", "evidenceCheck": "noXboxApps" },
+        { "name": "XblGameSave", "reason": "Xbox Live Game Save", "evidenceCheck": "noXboxApps" },
+        { "name": "XboxNetApiSvc", "reason": "Xbox Live Networking", "evidenceCheck": "noXboxApps" },
+        { "name": "XboxGipSvc", "reason": "Xbox accessories", "evidenceCheck": "noXboxApps" },
+        { "name": "RemoteRegistry", "reason": "Remote registry access", "evidenceCheck": "notDomainManaged" },
+        { "name": "SysMain", "reason": "Superfetch", "evidenceCheck": "ssdOnly" },
+        { "name": "WSearch", "reason": "Windows Search indexing (search still works, slower)", "evidenceCheck": "userOptIn" }
+      ]
+    }
+  }
+}

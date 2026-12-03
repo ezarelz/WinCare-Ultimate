@@ -1,0 +1,22 @@
+{
+  "description": "Services WinCare must never stop or disable, in any profile. Grouped by the function they protect.",
+  "protected": {
+    "bootAndCore": ["RpcSs", "RpcEptMapper", "DcomLaunch", "LSM", "Power", "PlugPlay", "BrokerInfrastructure", "SystemEventsBroker", "ProfSvc", "UserManager", "CoreMessagingRegistrar", "gpsvc", "Schedule", "EventLog", "Winmgmt", "SENS", "TimeBrokerSvc", "StateRepository", "camsvc"],
+    "logonAndShell": ["Themes", "UxSms", "FontCache", "ShellHWDetection", "TextInputManagementService", "cbdhsvc", "Appinfo", "seclogon"],
+    "networking": ["Dhcp", "Dnscache", "NlaSvc", "nsi", "netprofm", "LanmanWorkstation", "WlanSvc", "Wcmsvc", "BFE", "mpssvc", "iphlpsvc", "WinHttpAutoProxySvc", "netman"],
+    "storage": ["vds", "VSS", "swprv", "StorSvc", "defragsvc", "TrustedInstaller"],
+    "security": ["WinDefend", "WdNisSvc", "SecurityHealthService", "wscsvc", "SamSs", "KeyIso", "VaultSvc", "CryptSvc", "EFS", "SgrmBroker", "Sense", "mpsdrv"],
+    "updateAndDeployment": ["wuauserv", "BITS", "UsoSvc", "WaaSMedicSvc", "AppXSvc", "ClipSVC", "InstallService", "msiserver", "DoSvc"],
+    "audioAndDevices": ["AudioSrv", "AudioEndpointBuilder", "DeviceInstall", "DsmSvc"]
+  },
+  "protectNamePatterns": [
+    "^WinDefend",
+    "^Sense",
+    "^Wd",
+    "^Mpssvc",
+    "(?i)antivirus",
+    "(?i)endpoint",
+    "(?i)crowdstrike|csagent|sentinel|sophos|symantec|mcafee|eset|kaspersky|bitdefender|trend ?micro"
+  ],
+  "notes": "Pattern matches are applied to service Name and DisplayName. Any third-party security product detected is protected automatically."
+}

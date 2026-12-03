@@ -1,0 +1,21 @@
+# Runtime output (generated per machine; may contain host names, user names, service lists)
+backups/*
+!backups/.gitkeep
+logs/*
+!logs/.gitkeep
+reports/*
+!reports/.gitkeep
+
+# Local overrides
+config/*.local.json
+
+# Packaging output
+dist/
+*.zip
+
+# OS / editor noise
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+*.swp

@@ -3,6 +3,7 @@
 # Phase 1 is read-only. Service changes (stop/disable/restore) are added in Phase 4.
 
 Import-Module (Join-Path $PSScriptRoot 'Common.psm1') -DisableNameChecking
+Import-Module (Join-Path $PSScriptRoot 'Process.psm1') -DisableNameChecking
 
 $script:ProtectionIndex = $null
 
@@ -121,8 +122,13 @@ function Get-WinCareServiceInventory {
 }
 
 function Get-WinCareSvchostMap {
-    param([object[]]$Inventory)
+    # One row per svchost.exe instance. -WithCpu adds a 2-second CPU sample per host.
+    param([object[]]$Inventory, [switch]$WithCpu)
     if (-not $Inventory) { $Inventory = Get-WinCareServiceInventory }
+    $cpuById = @{}
+    if ($WithCpu) {
+        foreach ($p in (Get-WinCareProcessSample -SampleSeconds 2 | Where-Object { $_.Name -eq 'svchost' })) { $cpuById[[int]$p.Id] = $p.CpuPercent }
+    }
     $hosts = $Inventory | Where-Object { $_.HostType -eq 'svchost' -and $_.ProcessId -gt 0 } | Group-Object ProcessId
     return @($hosts | ForEach-Object {
         $first = $_.Group[0]
@@ -130,6 +136,7 @@ function Get-WinCareSvchostMap {
             ProcessId    = [int]$_.Name
             Group        = $first.SvchostGroup
             ServiceCount = $_.Count
+            CpuPercent   = $(if ($cpuById.ContainsKey([int]$_.Name)) { $cpuById[[int]$_.Name] } else { $null })
             WorkingSetMB = $first.HostWorkingSetMB
             CpuSeconds   = $first.HostCpuSeconds
             Services     = (($_.Group | ForEach-Object { $_.Name }) -join ', ')
@@ -265,9 +272,11 @@ function Show-WinCareServicesMenu {
                 Wait-WinCareKey
             }
             '2' {
-                $map = Get-WinCareSvchostMap -Inventory $inv
-                Write-WCInfo ('{0} svchost.exe processes host running services.' -f $map.Count)
-                $map | Format-Table ProcessId, Group, ServiceCount, WorkingSetMB, CpuSeconds, Services -AutoSize -Wrap | Out-String -Width 220 | Out-Host
+                Write-WCInfo 'Sampling svchost CPU for 2 seconds...'
+                $map = Get-WinCareSvchostMap -Inventory $inv -WithCpu | Sort-Object CpuPercent, WorkingSetMB -Descending
+                Write-WCInfo ('{0} svchost.exe processes host running services.' -f @($map).Count)
+                $map | Format-Table ProcessId, Group, ServiceCount, CpuPercent, WorkingSetMB, Services -AutoSize -Wrap | Out-String -Width 220 | Out-Host
+                Write-WCInfo 'A busy shared host: open [3] Service detail for each listed service to see which one is responsible.'
                 Write-WCInfo 'WinCare never terminates a svchost.exe process. Problem services are handled individually.'
                 Wait-WinCareKey
             }

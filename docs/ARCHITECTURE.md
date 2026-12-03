@@ -10,7 +10,10 @@ WinCare.cmd  --(powershell.exe -ExecutionPolicy Bypass, process scope)-->  WinCa
    modules/Common.psm1    state, config loader, logging, console output, admin check, JSON/CSV export
    modules/System.psm1    OS, CPU, memory, disks, uptime, pending reboot, dashboard      (read-only)
    modules/Process.psm1   2-sample CPU%, critical processes, top lists, crash/hang log    (read-only)
-   modules/Services.psm1  inventory, dependencies, svchost map, protection rules          (read-only in v0.1)
+   modules/Services.psm1  inventory, dependencies, svchost map + CPU, protection rules     (read-only)
+   modules/Explorer.psm1  shell status, crash->extension matching, restart, cache cleanup
+   modules/TaskHost.psm1  taskhostw instances, hosted DLLs, running and failed tasks         (read-only)
+   modules/Shutdown.psm1  restart history, boot/shutdown diagnostics, SCM timeouts, blockers, measured restart
 ```
 
 Every module imports `Common.psm1` and exports only `*-WinCare*` functions, so each module can
@@ -37,13 +40,18 @@ agent and HTML reports share one code path.
 | CRLF enforced by `.gitattributes` | CMD and PS 5.1 can misparse LF-only scripts. |
 | Crash detection from Application log IDs 1000/1002 | Real evidence instead of guessing; readable without admin. |
 | Failed service = Auto + not running + exit code not 0/1077 | Trigger-start services stop normally with exit code 0. |
+| Event fields read by name from event XML | Message text is localized; named EventData fields are not. |
+| Restart phases from Kernel-General 12/13 + Winlogon 7001 | Readable without admin; Diagnostics-Performance (admin) adds per-component delays. |
+| Measured vs estimated kept separate | A marker written by WinCare is a real measurement; log timestamps are an estimate. |
+| Explorer crash fault module matched to shell-extension DLLs | Names the responsible extension from evidence instead of guessing. |
+| Explorer is stopped only in the current session | Other users' shells are never touched. |
 
 ## Phase map
 
 | Phase | Modules |
 |---|---|
 | 1 (done) | Common, System, Process, Services (read-only) |
-| 2 | Explorer, TaskHost, Shutdown |
+| 2 (done) | Explorer, TaskHost, Shutdown |
 | 3 | Apps, Repair |
 | 4 | Optimizer, service changes + backup/restore in Services |
 | 5 | Monitor, background/*, Reporting (HTML, ZIP) |

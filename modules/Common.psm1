@@ -266,4 +266,103 @@ function Get-WinCareReportMeta {
     }
 }
 
+# ---------------------------------------------------------------------------
+# Event log helpers
+# ---------------------------------------------------------------------------
+
+function Get-WinCareEvents {
+    # Wraps Get-WinEvent and reports "no events", "access denied" and "log missing" separately,
+    # using language-independent checks (error IDs and exception types, not message text).
+    param(
+        [Parameter(Mandatory = $true)][hashtable]$Filter,
+        [int]$MaxEvents = 0
+    )
+    $res = [pscustomobject]@{ Events = @(); AccessDenied = $false; LogMissing = $false; Error = $null }
+    try {
+        if ($MaxEvents -gt 0) { $ev = Get-WinEvent -FilterHashtable $Filter -MaxEvents $MaxEvents -ErrorAction Stop }
+        else                  { $ev = Get-WinEvent -FilterHashtable $Filter -ErrorAction Stop }
+        $res.Events = @($ev)
+    } catch {
+        $fq = [string]$_.FullyQualifiedErrorId
+        if ($fq -like 'NoMatchingEventsFound*') { return $res }
+        $denied = $false
+        $ex = $_.Exception
+        while ($ex) {
+            if ($ex -is [System.UnauthorizedAccessException]) { $denied = $true }
+            $ex = $ex.InnerException
+        }
+        if ($denied)                            { $res.AccessDenied = $true }
+        elseif ($fq -like 'NoMatchingLogsFound*') { $res.LogMissing = $true }
+        $res.Error = $_.Exception.Message
+        Write-WinCareLog -Level 'WARN' -Message ('Event query failed ({0}): {1}' -f $Filter.LogName, $res.Error)
+    }
+    return $res
+}
+
+function ConvertFrom-WinCareEventData {
+    # Returns a hashtable of the event's EventData fields by name (Data0, Data1... when unnamed).
+    param([Parameter(Mandatory = $true)]$EventRecord)
+    $h = @{}
+    try {
+        $x = [xml]$EventRecord.ToXml()
+        $i = 0
+        $data = $x.Event.EventData
+        if ($data) {
+            foreach ($d in $data.ChildNodes) {
+                if ($d.NodeType -ne [System.Xml.XmlNodeType]::Element) { continue }
+                $n = $d.GetAttribute('Name')
+                if (-not $n) { $n = 'Data' + $i }
+                $h[$n] = $d.InnerText
+                $i++
+            }
+        }
+    } catch { }
+    return $h
+}
+
+function ConvertTo-WinCareDateTime {
+    # Parses event-log ISO timestamps (which may carry 9 fractional digits) to local time.
+    param([string]$Text)
+    if (-not $Text) { return $null }
+    $t = $Text -replace '(\.\d{7})\d+', '$1'
+    try {
+        return [datetime]::Parse($t, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind).ToLocalTime()
+    } catch { return $null }
+}
+
+# ---------------------------------------------------------------------------
+# COM registration lookup (read-only)
+# ---------------------------------------------------------------------------
+
+function Resolve-WinCareClsid {
+    # Resolves a CLSID to its registered name and in-process DLL, with file and publisher checks.
+    param([Parameter(Mandatory = $true)][string]$Clsid)
+    $name = $null; $dll = $null; $exists = $false; $company = $null
+    try {
+        $k = Get-Item -LiteralPath ('Registry::HKEY_CLASSES_ROOT\CLSID\' + $Clsid) -ErrorAction Stop
+        $name = $k.GetValue('')
+        $ip = Get-Item -LiteralPath ('Registry::HKEY_CLASSES_ROOT\CLSID\' + $Clsid + '\InprocServer32') -ErrorAction Stop
+        $dll = [string]$ip.GetValue('')
+    } catch { }
+    if ($dll) {
+        $dll = [Environment]::ExpandEnvironmentVariables($dll.Trim('"'))
+        if (-not [IO.Path]::IsPathRooted($dll)) {
+            $candidate = Join-Path (Join-Path $env:windir 'System32') $dll
+            if (Test-Path -LiteralPath $candidate) { $dll = $candidate }
+        }
+        $exists = Test-Path -LiteralPath $dll
+        if ($exists) {
+            try { $company = (Get-Item -LiteralPath $dll).VersionInfo.CompanyName } catch { }
+        }
+    }
+    return [pscustomobject]@{
+        Clsid       = $Clsid
+        Name        = $name
+        Dll         = $dll
+        DllExists   = $exists
+        Company     = $company
+        IsMicrosoft = ([string]$company -match 'Microsoft')
+    }
+}
+
 Export-ModuleMember -Function *-WinCare*, *-WC*
